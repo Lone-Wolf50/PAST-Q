@@ -8,286 +8,284 @@ import { AlertModal } from '../components/ui/AlertModal';
 
 // ── Google logo SVG ──────────────────────────────────────────────
 const GoogleIcon = () => (
-  <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
-    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05" />
-    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-  </svg>
+ <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
+ <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+ <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+ <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05" />
+ <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+ </svg>
 );
 
 const LoginPage = () => {
-  const navigate = useNavigate();
-  const { login } = useAuth();
+ const navigate = useNavigate();
+ const { login } = useAuth();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+ const [email, setEmail] = useState('');
+ const [password, setPassword] = useState('');
+ const [showPassword, setShowPassword] = useState(false);
+ const [error, setError] = useState('');
+ const [loading, setLoading] = useState(false);
+ const [googleLoading, setGoogleLoading] = useState(false);
 
-  // Track credentials already attempted to prevent infinite autofill login loops
-  const attemptedCredentialsRef = useRef({ email: '', password: '' });
+ // Track credentials already attempted to prevent infinite autofill login loops
+ const attemptedCredentialsRef = useRef({ email: '', password: '' });
 
-  // Alert modal state for restricted email
-  const [showAlert, setShowAlert] = useState(false);
-  const [alertTitle, setAlertTitle] = useState('');
-  const [alertMessage, setAlertMessage] = useState('');
-  const [alertVariant, setAlertVariant] = useState<'success' | 'error' | 'info'>('error');
+ // Alert modal state for restricted email
+ const [showAlert, setShowAlert] = useState(false);
+ const [alertTitle, setAlertTitle] = useState('');
+ const [alertMessage, setAlertMessage] = useState('');
+ const [alertVariant, setAlertVariant] = useState<'success' | 'error' | 'info'>('error');
 
-  // Helper to validate allowed emails
-  const isAllowedEmail = (emailStr: string): boolean => {
-    const lowercaseEmail = emailStr.toLowerCase().trim();
-    
-    // 1. Block student upsamail (e.g. 10306679@upsamail.edu.gh or id10306679@upsamail.edu.gh)
-    const upsaStudentRegex = /^(id)?\d+@upsamail\.edu\.gh$/i;
-    if (upsaStudentRegex.test(lowercaseEmail)) {
-      return false;
-    }
-    
-    // 2. Allow non-student upsamail (e.g. staff/admin @upsamail.edu.gh)
-    if (lowercaseEmail.endsWith('@upsamail.edu.gh')) {
-      return true;
-    }
-    
-    // 3. Force all other personal/third-party emails to strictly be Gmail
-    if (lowercaseEmail.endsWith('@gmail.com')) {
-      return true;
-    }
-    
-    return false;
-  };
+ // Helper to validate allowed emails
+ const isAllowedEmail = (emailStr: string): boolean => {
+ const lowercaseEmail = emailStr.toLowerCase().trim();
+ 
+ // 1. Block student upsamail (e.g. 10306679@upsamail.edu.gh or id10306679@upsamail.edu.gh)
+ const upsaStudentRegex = /^(id)?\d+@upsamail\.edu\.gh$/i;
+ if (upsaStudentRegex.test(lowercaseEmail)) {
+ return false;
+ }
+ 
+ // 2. Allow non-student upsamail (e.g. staff/admin @upsamail.edu.gh)
+ if (lowercaseEmail.endsWith('@upsamail.edu.gh')) {
+ return true;
+ }
+ 
+ // 3. Force all other personal/third-party emails to strictly be Gmail
+ if (lowercaseEmail.endsWith('@gmail.com')) {
+ return true;
+ }
+ 
+ return false;
+ };
 
-  // ── Auto-Login on Browser Autofill ──────────────────────────
-  useEffect(() => {
-    if (loading || googleLoading) return;
+ // ── Auto-Login on Browser Autofill ──────────────────────────
+ useEffect(() => {
+ if (loading || googleLoading) return;
 
-    const checkAutofillAndLogin = () => {
-      const emailEl = document.querySelector('input[type="email"]') as HTMLInputElement;
-      const passwordEl = document.querySelector('input[type="password"]') as HTMLInputElement;
-      
-      if (emailEl && passwordEl) {
-        const hasEmail = emailEl.value.length > 0;
-        const hasPassword = passwordEl.value.length > 0;
-        
-        const isEmailAutofilled = (() => {
-          try {
-            return emailEl.matches(':-webkit-autofill') || emailEl.matches(':autofill') || emailEl.matches(':-moz-autofill');
-          } catch {
-            return false;
-          }
-        })();
+ const checkAutofillAndLogin = () => {
+ const emailEl = document.querySelector('input[type="email"]') as HTMLInputElement;
+ const passwordEl = document.querySelector('input[type="password"]') as HTMLInputElement;
+ 
+ if (emailEl && passwordEl) {
+ const hasEmail = emailEl.value.length > 0;
+ const hasPassword = passwordEl.value.length > 0;
+ 
+ const isEmailAutofilled = (() => {
+ try {
+ return emailEl.matches(':-webkit-autofill') || emailEl.matches(':autofill') || emailEl.matches(':-moz-autofill');
+ } catch {
+ return false;
+ }
+ })();
 
-        const isPasswordAutofilled = (() => {
-          try {
-            return passwordEl.matches(':-webkit-autofill') || passwordEl.matches(':autofill') || passwordEl.matches(':-moz-autofill');
-          } catch {
-            return false;
-          }
-        })();
+ const isPasswordAutofilled = (() => {
+ try {
+ return passwordEl.matches(':-webkit-autofill') || passwordEl.matches(':autofill') || passwordEl.matches(':-moz-autofill');
+ } catch {
+ return false;
+ }
+ })();
 
-        if (hasEmail && hasPassword && (isEmailAutofilled || isPasswordAutofilled)) {
-          // Do not auto-submit if we already tried these exact credentials
-          if (
-            emailEl.value === attemptedCredentialsRef.current.email &&
-            passwordEl.value === attemptedCredentialsRef.current.password
-          ) {
-            return;
-          }
+ if (hasEmail && hasPassword && (isEmailAutofilled || isPasswordAutofilled)) {
+ // Do not auto-submit if we already tried these exact credentials
+ if (
+ emailEl.value === attemptedCredentialsRef.current.email &&
+ passwordEl.value === attemptedCredentialsRef.current.password
+ ) {
+ return;
+ }
 
-          // Sync React state with the physical DOM input values
-          setEmail(emailEl.value);
-          setPassword(passwordEl.value);
+ // Sync React state with the physical DOM input values
+ setEmail(emailEl.value);
+ setPassword(passwordEl.value);
 
-          // Update the attempted credentials
-          attemptedCredentialsRef.current = {
-            email: emailEl.value,
-            password: passwordEl.value,
-          };
-          
-          // Submit the parent form
-          const form = emailEl.form;
-          if (form) {
-            form.requestSubmit();
-          }
-        }
-      }
-    };
+ // Update the attempted credentials
+ attemptedCredentialsRef.current = {
+ email: emailEl.value,
+ password: passwordEl.value,
+ };
+ 
+ // Submit the parent form
+ const form = emailEl.form;
+ if (form) {
+ form.requestSubmit();
+ }
+ }
+ }
+ };
 
-    // Poll periodically to catch browser-level autofill inserts
-    const interval = setInterval(checkAutofillAndLogin, 300);
-    return () => clearInterval(interval);
-  }, [loading, googleLoading]);
+ // Poll periodically to catch browser-level autofill inserts
+ const interval = setInterval(checkAutofillAndLogin, 300);
+ return () => clearInterval(interval);
+ }, [loading, googleLoading]);
 
-  // ── Manual email/password login ──────────────────────────────
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
+ // ── Manual email/password login ──────────────────────────────
+ const handleSubmit = async (e: React.FormEvent) => {
+ e.preventDefault();
+ setError('');
+ setLoading(true);
 
-    // Record this attempt to prevent autofill loop on failure
-    attemptedCredentialsRef.current = { email, password };
+ // Record this attempt to prevent autofill loop on failure
+ attemptedCredentialsRef.current = { email, password };
 
-    if (!isAllowedEmail(email)) {
-      setAlertTitle('Email Restricted');
-      setAlertMessage('Only personal Gmail accounts (@gmail.com) or staff upsamail emails are allowed. Student upsamail accounts and other third-party providers (Yahoo, Outlook, etc.) are restricted.');
-      setAlertVariant('error');
-      setShowAlert(true);
-      setLoading(false);
-      return;
-    }
+ if (!isAllowedEmail(email)) {
+ setAlertTitle('Email Restricted');
+ setAlertMessage('Only personal Gmail accounts (@gmail.com) or staff upsamail emails are allowed. Student upsamail accounts and other third-party providers (Yahoo, Outlook, etc.) are restricted.');
+ setAlertVariant('error');
+ setShowAlert(true);
+ setLoading(false);
+ return;
+ }
 
-    try {
-      const data = await apiFetch('/auth/login', {
-        method: 'POST',
-        body: { email, password },
-      });
+ try {
+ const data = await apiFetch('/auth/login', {
+ method: 'POST',
+ body: { email, password },
+ });
 
-      login(data.token, data.user, data.refreshToken);
-      navigate('/papers');
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+ login(data.token, data.user, data.refreshToken);
+ navigate('/papers');
+ } catch (err: any) {
+ setError(err.message);
+ } finally {
+ setLoading(false);
+ }
+ };
 
-  // ── Google OAuth login ───────────────────────────────────────
-  const handleGoogleLogin = async () => {
-    setError('');
-    setGoogleLoading(true);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-        },
-      });
-      if (error) throw error;
-      // Page will redirect — no need to setGoogleLoading(false)
-    } catch (err: any) {
-      setError(err.message || 'Failed to start Google login. Please try again.');
-      setGoogleLoading(false);
-    }
-  };
+ // ── Google OAuth login ───────────────────────────────────────
+ const handleGoogleLogin = async () => {
+ setError('');
+ setGoogleLoading(true);
+ try {
+ const { error } = await supabase.auth.signInWithOAuth({
+ provider: 'google',
+ options: {
+ redirectTo: `${window.location.origin}/auth/callback`,
+ },
+ });
+ if (error) throw error;
+ // Page will redirect — no need to setGoogleLoading(false)
+ } catch (err: any) {
+ setError(err.message || 'Failed to start Google login. Please try again.');
+ setGoogleLoading(false);
+ }
+ };
 
-  return (
-    <div className="w-full flex-grow flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md flex flex-col gap-6">
+ return (
+ <div className="w-full flex-grow flex items-center justify-center px-4 py-12">
+ <div className="w-full max-w-md flex flex-col gap-6">
 
-        {/* ── Main login card ──────────────────────────────────── */}
-        <div className="glass-card w-full p-8 md:p-10 relative overflow-hidden">
-          <div className="absolute -top-24 -right-24 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -left-24 w-48 h-48 bg-purple-500/20 rounded-full blur-3xl pointer-events-none" />
+ {/* ── Main login card ──────────────────────────────────── */}
+ <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] w-full p-8 md:p-10 relative overflow-hidden">
 
-          <div className="relative z-10">
-            <div className="text-center mb-8">
-              <h1 className="text-2xl font-bold text-theme-primary mb-2">Welcome back</h1>
-              <p className="text-sm text-theme-muted">Log in to access your saved papers and AI chats.</p>
-            </div>
+ <div className="relative z-10">
+ <div className="text-center mb-8">
+ <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Welcome back</h1>
+ <p className="text-sm text-[var(--text-muted)]">Log in to access your saved papers and AI chats.</p>
+ </div>
 
-            {error && (
-              <div className="mb-5 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">
-                {error}
-              </div>
-            )}
+ {error && (
+ <div className="mb-5 px-4 py-3 rounded-xl bg-[var(--semantic-negative)]/8 border border-[var(--border)] text-sm text-[var(--semantic-negative)]">
+ {error}
+ </div>
+ )}
 
-            {/* Google button (full-width inside card) */}
-            <button
-              id="google-login-btn"
-              onClick={handleGoogleLogin}
-              disabled={googleLoading}
-              className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-theme-border bg-theme-surface hover:bg-theme-surface-2 hover:border-blue-500/40 text-theme-primary font-medium text-sm transition-all duration-200 hover:scale-[1.01] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed mb-5 shadow-sm"
-            >
-              {googleLoading
-                ? <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-                : <GoogleIcon />}
-              {googleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
-            </button>
+ {/* Google button (full-width inside card) */}
+ <button
+ id="google-login-btn"
+ onClick={handleGoogleLogin}
+ disabled={googleLoading}
+ className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] hover:border-blue-500/40 text-[var(--text-primary)] font-medium text-sm transition-colors duration-150 duration-200 hover:scale-[1.01] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed mb-5 shadow-sm"
+ >
+ {googleLoading
+ ? <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+ : <GoogleIcon />}
+ {googleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+ </button>
 
-            {/* Divider */}
-            <div className="flex items-center gap-3 mb-5">
-              <div className="flex-1 h-px bg-theme-border" />
-              <span className="text-xs text-theme-muted px-1">or sign in with email</span>
-              <div className="flex-1 h-px bg-theme-border" />
-            </div>
+ {/* Divider */}
+ <div className="flex items-center gap-3 mb-5">
+ <div className="flex-1 h-px bg-theme-border" />
+ <span className="text-xs text-[var(--text-muted)] px-1">or sign in with email</span>
+ <div className="flex-1 h-px bg-theme-border" />
+ </div>
 
-            {/* Email/password form */}
-            <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium text-theme-secondary ml-1">Email address</label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-theme-muted" />
-                  <input
-                    type="email"
-                    placeholder="yourgmail.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-theme-surface border border-theme-border rounded-xl py-3 pl-10 pr-4 text-theme-primary placeholder-gray-500 focus:outline-none focus:border-indigo-500/50 focus:bg-theme-surface-2 transition-colors"
-                    required
-                  />
-                </div>
-              </div>
+ {/* Email/password form */}
+ <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
+ <div className="flex flex-col gap-1.5">
+ <label className="text-sm font-medium text-[var(--text-secondary)] ml-1">Email address</label>
+ <div className="relative">
+ <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--text-muted)]" />
+ <input
+ type="email"
+ placeholder="yourgmail.com"
+ value={email}
+ onChange={(e) => setEmail(e.target.value)}
+ className="w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl py-3 pl-10 pr-4 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-hover)] focus:bg-[var(--bg-surface-2)] transition-colors"
+ required
+ />
+ </div>
+ </div>
 
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between ml-1">
-                  <label className="text-sm font-medium text-theme-secondary">Password</label>
-                  <Link to="/forgot-password" className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors">
-                    Forgot password?
-                  </Link>
-                </div>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-theme-muted" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-theme-surface border border-theme-border rounded-xl py-3 pl-10 pr-10 text-theme-primary placeholder-gray-500 focus:outline-none focus:border-indigo-500/50 focus:bg-theme-surface-2 transition-colors"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-theme-muted hover:text-theme-secondary transition-colors"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
+ <div className="flex flex-col gap-1.5">
+ <div className="flex items-center justify-between ml-1">
+ <label className="text-sm font-medium text-[var(--text-secondary)]">Password</label>
+ <Link to="/forgot-password" className="text-xs text-[var(--accent)] hover:text-[var(--accent)] transition-colors">
+ Forgot password?
+ </Link>
+ </div>
+ <div className="relative">
+ <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--text-muted)]" />
+ <input
+ type={showPassword ? 'text' : 'password'}
+ placeholder="••••••••"
+ value={password}
+ onChange={(e) => setPassword(e.target.value)}
+ className="w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl py-3 pl-10 pr-10 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-hover)] focus:bg-[var(--bg-surface-2)] transition-colors"
+ required
+ />
+ <button
+ type="button"
+ onClick={() => setShowPassword(!showPassword)}
+ className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors"
+ >
+ {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+ </button>
+ </div>
+ </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="mt-2 w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-60 disabled:cursor-not-allowed transition-all shadow-[0_0_20px_rgba(99,102,241,0.3)] hover:shadow-[0_0_25px_rgba(99,102,241,0.5)] active:scale-[0.98]"
-              >
-                {loading ? 'Logging in...' : 'Log In'}
-                {!loading && <ArrowRight className="w-4 h-4" />}
-              </button>
-            </form>
+ <button
+ type="submit"
+ disabled={loading}
+ className="mt-2 w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-150 hover:active:scale-[0.98]"
+ >
+ {loading ? 'Logging in...' : 'Log In'}
+ {!loading && <ArrowRight className="w-4 h-4" />}
+ </button>
+ </form>
 
-            <div className="mt-8 text-center">
-              <p className="text-sm text-theme-muted">
-                Don't have an account?{' '}
-                <Link to="/register" className="font-medium text-theme-primary hover:text-indigo-400 transition-colors">
-                  Register
-                </Link>
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+ <div className="mt-8 text-center">
+ <p className="text-sm text-[var(--text-muted)]">
+ Don't have an account?{' '}
+ <Link to="/register" className="font-medium text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors">
+ Register
+ </Link>
+ </p>
+ </div>
+ </div>
+ </div>
+ </div>
 
-      <AlertModal
-        isOpen={showAlert}
-        onClose={() => setShowAlert(false)}
-        title={alertTitle}
-        message={alertMessage}
-        variant={alertVariant}
-      />
-    </div>
-  );
+ <AlertModal
+ isOpen={showAlert}
+ onClose={() => setShowAlert(false)}
+ title={alertTitle}
+ message={alertMessage}
+ variant={alertVariant}
+ />
+ </div>
+ );
 };
 
 export default LoginPage;

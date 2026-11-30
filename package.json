@@ -37,6 +37,7 @@
     "framer-motion": "^12.38.0",
     "globals": "^17.5.0",
     "lucide-react": "^1.14.0",
+    "playwright": "^1.65.1",
     "postcss": "^8.5.12",
     "react-router-dom": "^7.14.2",
     "rollup-plugin-visualizer": "^7.0.1",
