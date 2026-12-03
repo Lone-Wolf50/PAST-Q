@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { X, Send, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 
@@ -6,19 +6,32 @@ interface ContactModalProps {
  isOpen: boolean;
  onClose: () => void;
  initialSubject?: string;
+ defaultName?: string;
+ defaultEmail?: string;
 }
 
-const ContactModal = ({ isOpen, onClose, initialSubject = 'General Support' }: ContactModalProps) => {
+const ContactModal = ({ isOpen, onClose, initialSubject = 'General Support', defaultName = '', defaultEmail = '' }: ContactModalProps) => {
  const [loading, setLoading] = useState(false);
  const [success, setSuccess] = useState(false);
  const [error, setError] = useState('');
  
  const [formData, setFormData] = useState({
- name: '',
- email: '',
+ name: defaultName,
+ email: defaultEmail,
  subject: initialSubject,
  message: ''
  });
+
+ useEffect(() => {
+  if (isOpen) {
+   setFormData((prev) => ({
+    ...prev,
+    name: prev.name || defaultName,
+    email: prev.email || defaultEmail,
+    subject: prev.subject || initialSubject,
+   }));
+  }
+ }, [isOpen, defaultName, defaultEmail, initialSubject]);
 
  if (!isOpen) return null;
 

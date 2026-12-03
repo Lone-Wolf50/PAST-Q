@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import { clsx } from 'clsx';
 import ExamUploadModal from '../components/ExamUploadModal';
+import ContactModal from '../components/ContactModal';
 
 // ─── Reusable Row Component ───────────────────────────────────────────────────
 
@@ -122,6 +123,7 @@ const ProfilePage = () => {
 
  // Exam upload state
  const [showExamUpload, setShowExamUpload] = useState(false);
+ const [showContactModal, setShowContactModal] = useState(false);
  const [examSubmissions, setExamSubmissions] = useState<any[]>([]);
  const [showPastSubmissions, setShowPastSubmissions] = useState(false);
 
@@ -941,6 +943,13 @@ const ProfilePage = () => {
  label="Notifications"
  value="Updates and announcements"
  to="/notifications"
+ />
+ <SettingsRow
+ icon={<MessageSquare className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />}
+ iconBg="bg-[var(--bg-surface-2)]"
+ label="Contact support"
+ value="Report an issue or ask for help"
+ onClick={() => setShowContactModal(true)}
  last
  />
  </SettingsSection>
@@ -1056,6 +1065,14 @@ const ProfilePage = () => {
  onSuccess={refreshSubmissions}
  />
  )}
+
+ {/* ── Contact Support Modal ────────────────────────────────────────── */}
+ <ContactModal
+ isOpen={showContactModal}
+ onClose={() => setShowContactModal(false)}
+ defaultName={user?.full_name || name || ''}
+ defaultEmail={user?.email || ''}
+ />
 
  </div>
  );
