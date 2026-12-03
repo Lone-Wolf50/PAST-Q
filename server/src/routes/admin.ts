@@ -21,7 +21,7 @@ import { performOcrPipeline, OCRPage, OCRBlock } from '../lib/ocr';
 import { processTables, structureExamPaper } from '../lib/structuring';
 import { askPuter, isPuterAvailable } from '../lib/puter';
 import { getHFConfig, getHFModelId, defaultHFModels, askHuggingFace } from '../lib/huggingface';
-import { verifyAndFulfillPaystackReference } from './payments';
+import { verifyAndFulfillPaystackReference, syncRecentPaystackTransactions } from './payments';
 const pdf = require('pdf-parse');
 
 const router = Router();
@@ -1303,6 +1303,24 @@ router.post('/payments/verify', async (req: AuthRequest, res: Response) => {
   } catch (err: any) {
     res.status(err?.statusCode || 500).json({
       error: err?.message || 'Failed to verify Paystack reference.',
+    });
+  }
+});
+
+// Sync recent successful transactions from Paystack to recover any missed payments
+router.post('/payments/sync', async (_req: AuthRequest, res: Response) => {
+  try {
+    const result = await syncRecentPaystackTransactions(100);
+    res.status(200).json({
+      message:
+        result.synced > 0
+          ? `Recovered ${result.synced} missed payment(s) from Paystack.`
+          : `All ${result.alreadySynced} recent Paystack payment(s) are already synced.`,
+      ...result,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      error: err?.message || 'Failed to sync transactions from Paystack.',
     });
   }
 });

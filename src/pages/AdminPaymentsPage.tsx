@@ -14,6 +14,7 @@ const AdminPaymentsPage = () => {
  const [searchTerm, setSearchTerm] = useState('');
  const [verifyRef, setVerifyRef] = useState('');
  const [verifyingRef, setVerifyingRef] = useState(false);
+ const [syncingPaystack, setSyncingPaystack] = useState(false);
 
  // UI States
  const [alert, setAlert] = useState<{ show: boolean, title: string, message: string, variant: 'success' | 'error' | 'info' }>({
@@ -101,6 +102,33 @@ const AdminPaymentsPage = () => {
    });
   } finally {
    setVerifyingRef(false);
+  }
+ };
+
+ const handleSyncPaystack = async () => {
+  if (syncingPaystack) return;
+  setSyncingPaystack(true);
+  try {
+   const res = await apiFetch('/hq-management/payments/sync', {
+    method: 'POST',
+    token: localStorage.getItem('admin_token') || undefined,
+   });
+   setAlert({
+    show: true,
+    title: 'Paystack Sync Complete',
+    message: res.message || 'Paystack transactions synced.',
+    variant: 'success',
+   });
+   fetchData();
+  } catch (err: any) {
+   setAlert({
+    show: true,
+    title: 'Sync Failed',
+    message: err?.message || 'Could not sync transactions from Paystack.',
+    variant: 'error',
+   });
+  } finally {
+   setSyncingPaystack(false);
   }
  };
 
@@ -217,6 +245,14 @@ const AdminPaymentsPage = () => {
     {verifyingRef ? 'Verifying...' : 'Verify Ref'}
    </button>
   </form>
+  <button
+   onClick={handleSyncPaystack}
+   disabled={syncingPaystack}
+   className="h-9 px-3.5 rounded-lg inline-flex items-center gap-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border)] hover:border-[var(--border-hover)] text-sm font-medium text-[var(--text-primary)] transition-colors duration-150 disabled:opacity-50"
+  >
+   <RotateCw className={`w-4 h-4 text-[var(--text-muted)] ${syncingPaystack ? 'animate-spin' : ''}`} strokeWidth={1.5} />
+   {syncingPaystack ? 'Syncing...' : 'Sync Paystack'}
+  </button>
   <button
   onClick={handleExportReport}
   className="h-9 px-3.5 rounded-lg inline-flex items-center gap-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border)] hover:border-[var(--border-hover)] text-sm font-medium text-[var(--text-primary)] transition-colors duration-150"

@@ -272,6 +272,79 @@ export async function verifyAndFulfillPaystackReference(
   });
 }
 
+/**
+ * Fetches recent successful transactions from Paystack and fulfills any
+ * that are missing or still pending in upsa_transactions.
+ */
+export async function syncRecentPaystackTransactions(perPage = 100) {
+  const parsed = await paystackRequest<{
+    status: boolean;
+    message?: string;
+    data?: Array<{
+      reference: string;
+      status: string;
+      amount: number;
+      customer?: { email?: string };
+      metadata?: { user_id?: string; plan?: string };
+    }>;
+  }>('GET', `/transaction?status=success&perPage=${perPage}`);
+
+  if (!parsed.status || !Array.isArray(parsed.data)) {
+    throw new Error(parsed.message || 'Failed to fetch transactions from Paystack.');
+  }
+
+  let synced = 0;
+  let alreadySynced = 0;
+  let skipped = 0;
+  const syncedRefs: string[] = [];
+
+  for (const tx of parsed.data) {
+    if (tx.status !== 'success' || !tx.reference) {
+      skipped++;
+      continue;
+    }
+
+    let userId = tx.metadata?.user_id;
+    const plan = tx.metadata?.plan;
+
+    if (!userId && tx.customer?.email) {
+      const { data: matchedUser } = await supabase
+        .from('upsa_users')
+        .select('id')
+        .ilike('email', tx.customer.email)
+        .maybeSingle();
+      if (matchedUser) {
+        userId = matchedUser.id;
+      }
+    }
+
+    if (!userId || !plan || !PLAN_PRICES[plan.toLowerCase()]) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      const result = await fulfillSuccessfulPayment({
+        reference: tx.reference,
+        userId,
+        plan,
+        amountInKobo: tx.amount,
+        source: 'admin',
+      });
+      if (result.alreadyProcessed) {
+        alreadySynced++;
+      } else {
+        synced++;
+        syncedRefs.push(tx.reference);
+      }
+    } catch {
+      skipped++;
+    }
+  }
+
+  return { synced, alreadySynced, skipped, syncedRefs, totalChecked: parsed.data.length };
+}
+
 // --- INITIALIZE PAYMENT ---
 // Creates a Paystack payment session, logs a pending transaction, and returns checkout details
 router.post('/initialize', protect, async (req: AuthRequest, res: Response) => {
