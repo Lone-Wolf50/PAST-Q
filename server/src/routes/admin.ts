@@ -21,6 +21,7 @@ import { performOcrPipeline, OCRPage, OCRBlock } from '../lib/ocr';
 import { processTables, structureExamPaper } from '../lib/structuring';
 import { askPuter, isPuterAvailable } from '../lib/puter';
 import { getHFConfig, getHFModelId, defaultHFModels, askHuggingFace } from '../lib/huggingface';
+import { verifyAndFulfillPaystackReference } from './payments';
 const pdf = require('pdf-parse');
 
 const router = Router();
@@ -1280,6 +1281,29 @@ router.get('/payments', async (_req: AuthRequest, res: Response) => {
     res.status(200).json({ transactions: data });
   } catch {
     res.status(500).json({ error: 'Failed to fetch payments.' });
+  }
+});
+
+// Reconcile/verify a Paystack reference manually from Admin Portal
+router.post('/payments/verify', async (req: AuthRequest, res: Response) => {
+  const reference = String(req.body?.reference || '').trim();
+  if (!reference) {
+    res.status(400).json({ error: 'Paystack reference is required.' });
+    return;
+  }
+
+  try {
+    const result = await verifyAndFulfillPaystackReference(reference, 'admin');
+    res.status(200).json({
+      message: result.alreadyProcessed
+        ? `Reference ${reference} was already verified (${result.plan}).`
+        : `Verified and upgraded user to ${result.plan}.`,
+      ...result,
+    });
+  } catch (err: any) {
+    res.status(err?.statusCode || 500).json({
+      error: err?.message || 'Failed to verify Paystack reference.',
+    });
   }
 });
 

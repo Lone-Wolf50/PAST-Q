@@ -83,6 +83,9 @@ app.use((_req, res, next) => {
   next();
 });
 // Specific body parser overrides MUST come before the global 1MB body parser:
+// Keep raw Buffer on Paystack webhook so HMAC-SHA512 signature matches exact payload bytes
+app.use('/api/payments/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
+
 // Allow larger payloads on the AI chat route for base64 encoded PDF uploads
 app.use('/api/ai/chat', express.json({ limit: '15mb' }));
 app.use('/api/ai/chat', express.urlencoded({ limit: '15mb', extended: true }));

@@ -1,6 +1,6 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, CreditCard, ShieldCheck, CheckCircle2, Loader2, Info } from 'lucide-react';
+import { ArrowLeft, CreditCard, ShieldCheck, CheckCircle2, Loader2, Info, RotateCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 interface PaystackTransaction {
@@ -37,82 +37,131 @@ const loadPaystackScript = (): Promise<boolean> => {
 };
 
 const UpgradePage = () => {
- const [searchParams] = useSearchParams();
+ const [searchParams, setSearchParams] = useSearchParams();
  const plan = searchParams.get('plan') || 'plus';
- const { user, token } = useAuth(); // use token from context, not localStorage
+ const { user, token, updateUser } = useAuth(); // use token from context, not localStorage
  const [loading, setLoading] = useState(false);
+ const [verifying, setVerifying] = useState(false);
  const [success, setSuccess] = useState(false);
  const [error, setError] = useState<string | null>(null);
+ const [pendingReference, setPendingReference] = useState<string | null>(null);
 
  const isProcessing = useRef(false);
+ const handledUrlRef = useRef<string | null>(null);
+
+ const verifyWithRetry = useCallback(async (ref: string) => {
+  setVerifying(true);
+  setLoading(true);
+  setError(null);
+  setPendingReference(ref);
+
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+   try {
+    const verifyRes = await apiFetch(`/payments/verify/${encodeURIComponent(ref)}`, {
+     token: token || undefined,
+    });
+    updateUser({
+     plan: verifyRes.plan || plan,
+     ...(verifyRes.plan_expires ? { plan_expires: verifyRes.plan_expires } : {}),
+    });
+    setSuccess(true);
+    setPendingReference(null);
+    setVerifying(false);
+    setLoading(false);
+    isProcessing.current = false;
+    return;
+   } catch (err) {
+    if (attempt < maxAttempts) {
+     await new Promise((r) => setTimeout(r, 1500));
+    } else {
+     const msg = err && typeof err === 'object' && 'message' in err
+      ? String((err as { message: unknown }).message)
+      : 'Payment verification failed.';
+     setError(
+      `${msg} If you were charged, click "Retry Verification" or share reference ${ref} with support.`
+     );
+     setVerifying(false);
+     setLoading(false);
+     isProcessing.current = false;
+    }
+   }
+  }
+ }, [token, plan, updateUser]);
+
+ // Handle Paystack hosted-checkout redirect (?reference=... or ?trxref=...)
+ useEffect(() => {
+  const urlRef = searchParams.get('reference') || searchParams.get('trxref');
+  if (!urlRef || !token || handledUrlRef.current === urlRef) return;
+  handledUrlRef.current = urlRef;
+  setSearchParams((prev) => {
+   const next = new URLSearchParams(prev);
+   next.delete('reference');
+   next.delete('trxref');
+   return next;
+  }, { replace: true });
+  verifyWithRetry(urlRef);
+ }, [searchParams, token, setSearchParams, verifyWithRetry]);
 
  const handlePayment = async () => {
- if (success || isProcessing.current) return;
- isProcessing.current = true;
- setLoading(true);
- setError(null);
+  if (success || isProcessing.current) return;
+  isProcessing.current = true;
+  setLoading(true);
+  setError(null);
 
- // Guard: make sure we have an email before proceeding
- const emailToUse = user?.email || '';
- if (!emailToUse) {
- setError('Could not read your email address. Please log out and log back in.');
- setLoading(false);
- isProcessing.current = false;
- return;
- }
+  // Guard: make sure we have an email before proceeding
+  const emailToUse = user?.email || '';
+  if (!emailToUse) {
+   setError('Could not read your email address. Please log out and log back in.');
+   setLoading(false);
+   isProcessing.current = false;
+   return;
+  }
 
- try {
- // Initialize transaction on backend and load Paystack script in parallel
- const [res, scriptLoaded] = await Promise.all([
- apiFetch('/payments/initialize', {
- method: 'POST',
- body: { plan },
- token: token || undefined
- }),
- loadPaystackScript()
- ]);
+  try {
+   // Initialize transaction on backend and load Paystack script in parallel
+   const [res, scriptLoaded] = await Promise.all([
+    apiFetch('/payments/initialize', {
+     method: 'POST',
+     body: {
+      plan,
+      callback_url: `${window.location.origin}/upgrade?plan=${encodeURIComponent(plan)}`,
+     },
+     token: token || undefined
+    }),
+    loadPaystackScript()
+   ]);
 
- const PaystackPopConstructor = (window as unknown as WindowWithPaystack).PaystackPop;
+   const PaystackPopConstructor = (window as unknown as WindowWithPaystack).PaystackPop;
 
- if (scriptLoaded && PaystackPopConstructor) {
- const paystack = new PaystackPopConstructor();
- paystack.resumeTransaction(res.access_code, {
- onSuccess: (transaction) => {
- // Verify payment on the server
- (async () => {
- try {
- const ref = transaction.reference || res.reference;
- await apiFetch(`/payments/verify/${ref}`, { token: token || undefined });
- setSuccess(true);
- setLoading(false);
- isProcessing.current = false;
- } catch {
- isProcessing.current = false;
- window.location.href = '/profile?error=verification_failed';
- }
- })();
- },
- onCancel: () => {
- setLoading(false);
- isProcessing.current = false;
- }
- });
- } else if (res.authorization_url) {
- // Fallback: redirect to hosted checkout page
- window.location.href = res.authorization_url;
- } else {
- setError('Failed to load Paystack checkout script or get payment URL.');
- setLoading(false);
- isProcessing.current = false;
- }
- } catch (err) {
- const errMsg = err && typeof err === 'object' && 'message' in err
- ? String((err as { message: unknown }).message)
- : 'Payment initialization failed. Please try again.';
- setError(errMsg);
- setLoading(false);
- isProcessing.current = false;
- }
+   if (scriptLoaded && PaystackPopConstructor) {
+    const paystack = new PaystackPopConstructor();
+    paystack.resumeTransaction(res.access_code, {
+     onSuccess: (transaction) => {
+      const ref = transaction.reference || res.reference;
+      verifyWithRetry(ref);
+     },
+     onCancel: () => {
+      setLoading(false);
+      isProcessing.current = false;
+     }
+    });
+   } else if (res.authorization_url) {
+    // Fallback: redirect to hosted checkout page
+    window.location.href = res.authorization_url;
+   } else {
+    setError('Failed to load Paystack checkout script or get payment URL.');
+    setLoading(false);
+    isProcessing.current = false;
+   }
+  } catch (err) {
+   const errMsg = err && typeof err === 'object' && 'message' in err
+    ? String((err as { message: unknown }).message)
+    : 'Payment initialization failed. Please try again.';
+   setError(errMsg);
+   setLoading(false);
+   isProcessing.current = false;
+  }
  };
 
  // ── Fee calculation (mirrors backend exactly) ─────────────────────────────
@@ -201,8 +250,19 @@ const UpgradePage = () => {
  ) : (
  <form className="flex flex-col gap-5 relative z-10" onSubmit={(e) => { e.preventDefault(); handlePayment(); }}>
  {error && (
- <div className="p-4 bg-[var(--semantic-negative)]/8 border border-[var(--border)] text-[var(--semantic-negative)] rounded-xl text-sm">
- {error}
+ <div className="p-4 bg-[var(--semantic-negative)]/8 border border-[var(--border)] text-[var(--semantic-negative)] rounded-xl text-sm flex flex-col gap-3">
+  <span>{error}</span>
+  {pendingReference && (
+   <button
+    type="button"
+    onClick={() => verifyWithRetry(pendingReference)}
+    disabled={verifying}
+    className="w-fit px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] text-xs font-semibold hover:bg-[var(--bg-surface-2)] inline-flex items-center gap-1.5 disabled:opacity-60"
+   >
+    <RotateCw className={`w-3.5 h-3.5 ${verifying ? 'animate-spin' : ''}`} />
+    {verifying ? 'Verifying...' : 'Retry Verification'}
+   </button>
+  )}
  </div>
  )}
 
@@ -251,7 +311,7 @@ const UpgradePage = () => {
  {loading ? (
  <>
  <Loader2 className="w-5 h-5 animate-spin" />
- Opening Paystack...
+ {verifying ? 'Verifying Payment...' : 'Opening Paystack...'}
  </>
  ) : (
  `Pay GH₵${totalCharged.toFixed(2)} →`

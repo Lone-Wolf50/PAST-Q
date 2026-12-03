@@ -12,6 +12,8 @@ const AdminPaymentsPage = () => {
  const [loading, setLoading] = useState(true);
  const [selectedStatus, setSelectedStatus] = useState('');
  const [searchTerm, setSearchTerm] = useState('');
+ const [verifyRef, setVerifyRef] = useState('');
+ const [verifyingRef, setVerifyingRef] = useState(false);
 
  // UI States
  const [alert, setAlert] = useState<{ show: boolean, title: string, message: string, variant: 'success' | 'error' | 'info' }>({
@@ -68,6 +70,38 @@ const AdminPaymentsPage = () => {
  variant: 'error'
  });
  }
+ };
+
+ const handleVerifyReference = async (e: React.FormEvent) => {
+  e.preventDefault();
+  const ref = verifyRef.trim();
+  if (!ref || verifyingRef) return;
+
+  setVerifyingRef(true);
+  try {
+   const res = await apiFetch('/hq-management/payments/verify', {
+    method: 'POST',
+    body: { reference: ref },
+    token: localStorage.getItem('admin_token') || undefined,
+   });
+   setVerifyRef('');
+   setAlert({
+    show: true,
+    title: 'Payment Verified',
+    message: res.message || `Reference ${ref} verified successfully.`,
+    variant: 'success',
+   });
+   fetchData();
+  } catch (err: any) {
+   setAlert({
+    show: true,
+    title: 'Verification Failed',
+    message: err?.message || 'Could not verify Paystack reference.',
+    variant: 'error',
+   });
+  } finally {
+   setVerifyingRef(false);
+  }
  };
 
  const handleExportReport = () => {
@@ -165,13 +199,32 @@ const AdminPaymentsPage = () => {
  <h1 className="text-2xl font-medium text-[var(--text-primary)] mb-1">Revenue & transactions</h1>
  <p className="text-sm text-[var(--text-muted)]">Monitor system financial health and manage subscriber statuses.</p>
  </div>
- <button
- onClick={handleExportReport}
- className="h-9 px-3.5 rounded-lg inline-flex items-center gap-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border)] hover:border-[var(--border-hover)] text-sm font-medium text-[var(--text-primary)] transition-colors duration-150 self-start md:self-auto"
- >
- <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
- Export report
- </button>
+ <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+  <form onSubmit={handleVerifyReference} className="flex items-center gap-2">
+   <input
+    type="text"
+    value={verifyRef}
+    onChange={(e) => setVerifyRef(e.target.value)}
+    placeholder="Paste Paystack ref..."
+    className="h-9 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] w-48"
+   />
+   <button
+    type="submit"
+    disabled={!verifyRef.trim() || verifyingRef}
+    className="h-9 px-3.5 rounded-lg inline-flex items-center gap-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-sm font-medium transition-colors duration-150 disabled:opacity-50"
+   >
+    <CheckCircle2 className="w-4 h-4" strokeWidth={1.5} />
+    {verifyingRef ? 'Verifying...' : 'Verify Ref'}
+   </button>
+  </form>
+  <button
+  onClick={handleExportReport}
+  className="h-9 px-3.5 rounded-lg inline-flex items-center gap-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border)] hover:border-[var(--border-hover)] text-sm font-medium text-[var(--text-primary)] transition-colors duration-150"
+  >
+  <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+  Export report
+  </button>
+ </div>
  </div>
 
  {/* Quick Stats Grid */}
