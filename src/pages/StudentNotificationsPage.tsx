@@ -4,18 +4,19 @@ import { apiFetch } from '../lib/api';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Sparkles, BookOpen, AlertCircle, CheckCircle2, Loader2, BellOff, CreditCard, Bell, CheckCheck, Trash2 } from 'lucide-react';
 const timeAgo = (date: Date) => {
- const seconds = Math.floor((new Date().getTime() - date.getTime()) / 1000);
- let interval = seconds / 31536000;
- if (interval > 1) return Math.floor(interval) + " years ago";
- interval = seconds / 2592000;
- if (interval > 1) return Math.floor(interval) + " months ago";
- interval = seconds / 86400;
- if (interval > 1) return Math.floor(interval) + " days ago";
- interval = seconds / 3600;
- if (interval > 1) return Math.floor(interval) + " hours ago";
- interval = seconds / 60;
- if (interval > 1) return Math.floor(interval) + " minutes ago";
- return Math.floor(seconds) + " seconds ago";
+ const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+ const fmt = (val: number, unit: string) => `${val} ${unit}${val === 1 ? '' : 's'} ago`;
+ if (seconds < 10) return 'Just now';
+ if (seconds < 60) return fmt(seconds, 'second');
+ const minutes = Math.floor(seconds / 60);
+ if (minutes < 60) return fmt(minutes, 'minute');
+ const hours = Math.floor(minutes / 60);
+ if (hours < 24) return fmt(hours, 'hour');
+ const days = Math.floor(hours / 24);
+ if (days < 30) return fmt(days, 'day');
+ const months = Math.floor(days / 30);
+ if (months < 12) return fmt(months, 'month');
+ return fmt(Math.floor(days / 365), 'year');
 };
 
 const StudentNotificationsPage = () => {
@@ -161,29 +162,35 @@ const StudentNotificationsPage = () => {
  notifications.map((notif) => {
  const Icon = getIcon(notif.type);
  return (
- <div 
- key={notif.id} 
+ <div
+ key={notif.id}
  onClick={() => !notif.is_read && markAsRead(notif.id)}
- className={`rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-4 md:p-6 flex items-start gap-4 transition-colors cursor-pointer ${!notif.is_read ? 'bg-[var(--bg-surface-2)] border-[var(--border)]' : 'opacity-70'}`}
+ className={`rounded-xl border border-[var(--border)] p-4 sm:p-5 flex items-start gap-3.5 sm:gap-4 transition-colors cursor-pointer ${
+ !notif.is_read
+ ? 'bg-[var(--bg-surface-2)] hover:bg-[var(--bg-surface-2)]/80'
+ : 'bg-[var(--bg-surface)] opacity-75 hover:opacity-100'
+ }`}
  >
- <div className={`p-3 rounded-xl ${getBg(notif.type)} ${getColor(notif.type)} shrink-0`}>
- <Icon className="w-6 h-6" />
+ <div className={`p-2.5 sm:p-3 rounded-xl ${getBg(notif.type)} ${getColor(notif.type)} shrink-0`}>
+ <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
  </div>
- <div className="flex-grow min-w-0">
- <div className="flex justify-between items-start gap-3 mb-1">
- <h3 className={`font-semibold ${!notif.is_read ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
+
+ <div className="flex-1 min-w-0">
+ <div className="flex items-start justify-between gap-3">
+ <div className="min-w-0">
+ <div className="flex items-center gap-2">
+ {!notif.is_read && (
+ <span className="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" title="Unread" />
+ )}
+ <h3 className={`text-sm sm:text-base font-semibold leading-snug ${!notif.is_read ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
  {notif.title}
  </h3>
- <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0">
+ </div>
+ <span className="block text-xs text-[var(--text-muted)] mt-0.5">
  {timeAgo(new Date(notif.created_at))}
  </span>
  </div>
- <p className="text-sm text-[var(--text-muted)] whitespace-pre-line leading-relaxed">{notif.description || notif.message}</p>
- </div>
- <div className="flex items-center gap-2 shrink-0 self-start">
- {!notif.is_read && (
- <div className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] shrink-0" title="Unread" />
- )}
+
  <button
  type="button"
  onClick={(e) => deleteNotification(e, notif.id)}
@@ -194,6 +201,11 @@ const StudentNotificationsPage = () => {
  >
  {deletingId === notif.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
  </button>
+ </div>
+
+ <p className="text-sm text-[var(--text-muted)] whitespace-pre-line leading-relaxed mt-2.5">
+ {notif.description || notif.message}
+ </p>
  </div>
  </div>
  );

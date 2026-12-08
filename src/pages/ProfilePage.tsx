@@ -148,6 +148,11 @@ const ProfilePage = () => {
  }, [examSubmissions]);
 
  useEffect(() => {
+ setAvatarError(false);
+ }, [avatarUrl]);
+
+ useEffect(() => {
+ if (!token) return;
  const fetchProfile = async () => {
  try {
  const res = await apiFetch('/profile/me', { token: token || undefined });
@@ -193,7 +198,7 @@ const ProfilePage = () => {
  fetchExamSubmissions();
  const cached = sessionStorage.getItem('streak_count');
  if (cached) setStreak(parseInt(cached, 10));
- }, []);
+ }, [token]);
 
  const refreshSubmissions = async () => {
  try {
@@ -321,6 +326,7 @@ const ProfilePage = () => {
  <div className="w-24 h-24 rounded-full overflow-hidden border border-[var(--border)] bg-[var(--bg-surface)]">
  {avatarUrl && !isAvatarDeleted && !avatarError ? (
  <img
+ key={avatarUrl}
  src={avatarUrl}
  alt={name || 'Student'}
  referrerPolicy="no-referrer"

@@ -78,6 +78,22 @@ router.patch('/me', async (req: AuthRequest, res: Response) => {
   }
 });
 
+async function cleanupOldAvatars(userId: string, keepFileName?: string) {
+  try {
+    const { data: files } = await supabase.storage.from('avatars').list(userId);
+    if (!files || files.length === 0) return;
+    const toRemove = files
+      .map((f) => f.name)
+      .filter((name) => name && name !== keepFileName)
+      .map((name) => `${userId}/${name}`);
+    if (toRemove.length > 0) {
+      await supabase.storage.from('avatars').remove(toRemove);
+    }
+  } catch (err) {
+    console.warn('[Avatar cleanup] Non-fatal error:', err);
+  }
+}
+
 // --- UPLOAD AVATAR ---
 router.post('/me/avatar', async (req: AuthRequest, res: Response) => {
   const userId = req.user!.id;
@@ -155,6 +171,9 @@ router.post('/me/avatar', async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    // Remove any previous avatar files in storage (e.g. different extension)
+    await cleanupOldAvatars(userId, !uploadError ? `avatar.${fileExtension}` : undefined);
+
     invalidateCachedSession(userId).catch(() => {});
     res.status(200).json({ avatar_url: publicUrl, message: 'Avatar updated successfully.' });
   } catch (err: any) {
@@ -167,23 +186,7 @@ router.post('/me/avatar', async (req: AuthRequest, res: Response) => {
 router.delete('/me/avatar', async (req: AuthRequest, res: Response) => {
   const userId = req.user!.id;
   try {
-    const { data: user } = await supabase.from('upsa_users').select('avatar_url').eq('id', userId).single();
-    if (user?.avatar_url) {
-      // Strip query string (?t=...) before parsing the path
-      const cleanUrl = user.avatar_url.split('?')[0];
-      const urlParts = cleanUrl.split('/');
-      const fileName = urlParts[urlParts.length - 1];   // e.g. avatar.png
-      const folderName = urlParts[urlParts.length - 2]; // e.g. userId
-
-      if (folderName === userId && fileName) {
-        const { error: removeError } = await supabase.storage
-          .from('avatars')
-          .remove([`${userId}/${fileName}`]);
-        if (removeError) {
-
-        }
-      }
-    }
+    await cleanupOldAvatars(userId);
 
     await supabase.from('upsa_users').update({ avatar_url: null }).eq('id', userId);
     invalidateCachedSession(userId).catch(() => {});
