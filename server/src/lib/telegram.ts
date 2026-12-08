@@ -2,6 +2,7 @@ import { Bot, Context } from 'node-telegram-bot-api';
 import { supabase } from './supabase';
 import { sendGeneralEmail } from './mailer';
 import { invalidateCachedSession, redis } from './redis';
+import { deleteUserComplete } from './user-deletion';
 import path from 'path';
 import dotenv from 'dotenv';
 
@@ -165,6 +166,32 @@ export async function notifyTelegram(message: string): Promise<void> {
     });
   } catch (err: any) {
     console.error('[Telegram] Failed to send message:', err.message);
+  }
+}
+
+export async function notifyTelegramWithButtons(
+  message: string,
+  inlineKeyboard: Array<Array<{ text: string; callback_data: string }>>
+): Promise<void> {
+  if (!bot && getBotToken() && isEnabled()) {
+    initTelegramBot();
+  }
+  const chatId = getChatId();
+  if (!bot || !chatId || !isEnabled()) {
+    console.warn(`[Telegram] notifyTelegramWithButtons skipped: bot=${Boolean(bot)}, chatId=${Boolean(chatId)}, enabled=${isEnabled()}`);
+    return;
+  }
+  try {
+    await bot.api.sendMessage({
+      chat_id: Number(chatId) || chatId,
+      text: message,
+      parse_mode: 'Markdown',
+      reply_markup: {
+        inline_keyboard: inlineKeyboard,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Telegram] Failed to send message with buttons:', err.message);
   }
 }
 
@@ -1916,6 +1943,138 @@ function registerCommands(bot: Bot) {
     } catch (err: any) {
       console.error('[Telegram] /pending error:', err.message);
       await ctx.reply(`⚠️ Error: ${err.message}`);
+    }
+  });
+
+  // Handle inline button callbacks (e.g. Account Deletion Accept / Reject)
+  bot.on('callback_query', async (ctx: Context) => {
+    const cq = ctx.callbackQuery;
+    if (!cq?.data) return;
+
+    const chatId = ctx.chatId ?? cq.message?.chat?.id;
+    if (!isAuthorized(chatId)) {
+      await ctx.answerCallbackQuery({ text: 'Unauthorized', show_alert: true }).catch(() => {});
+      return;
+    }
+
+    const data = cq.data;
+    const isAccept = data.startsWith('del_accept:');
+    const isReject = data.startsWith('del_reject:');
+    if (!isAccept && !isReject) return;
+
+    const requestId = data.slice(isAccept ? 'del_accept:'.length : 'del_reject:'.length);
+    if (!requestId) return;
+
+    const editOriginalMessage = async (statusLine: string) => {
+      if (!cq.message?.message_id || !chatId) return;
+      const originalText = 'text' in cq.message && cq.message.text ? cq.message.text : '🗑️ Account Deletion Request';
+      const updatedText = `${originalText}\n\n━━━━━━━━━━━━━━━━━━\n${statusLine}`;
+      try {
+        await bot.api.editMessageText({
+          chat_id: Number(chatId) || chatId,
+          message_id: cq.message.message_id,
+          text: updatedText,
+          reply_markup: { inline_keyboard: [] },
+        });
+      } catch (err: any) {
+        console.warn('[Telegram] Could not edit callback message:', err?.message || err);
+      }
+    };
+
+    try {
+      const { data: reqRow, error: fetchErr } = await supabase
+        .from('upsa_deletion_requests')
+        .select('*')
+        .eq('id', requestId)
+        .single();
+
+      if (fetchErr || !reqRow) {
+        await ctx.answerCallbackQuery({ text: 'Deletion request not found.', show_alert: true }).catch(() => {});
+        return;
+      }
+
+      if (reqRow.status !== 'pending') {
+        await ctx.answerCallbackQuery({ text: `Already ${reqRow.status}.`, show_alert: true }).catch(() => {});
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+
+      if (isAccept) {
+        const { data: updated, error: updateErr } = await supabase
+          .from('upsa_deletion_requests')
+          .update({ status: 'approved', reviewed_at: nowIso })
+          .eq('id', requestId)
+          .eq('status', 'pending')
+          .select('id')
+          .single();
+
+        if (updateErr || !updated) {
+          await ctx.answerCallbackQuery({ text: 'Already processed.', show_alert: true }).catch(() => {});
+          return;
+        }
+
+        const { data: user } = await supabase
+          .from('upsa_users')
+          .select('email, full_name, plan, is_verified')
+          .eq('id', reqRow.user_id)
+          .single();
+
+        if (user?.is_verified) {
+          try {
+            await supabase.from('upsa_deleted_accounts').upsert({
+              email: user.email,
+              full_name: user.full_name,
+              plan: user.plan || 'free',
+              deleted_at: nowIso,
+            }, { onConflict: 'email' });
+          } catch (e: any) {
+            console.error('[Telegram del_accept] Archive error:', e);
+          }
+        }
+
+        await deleteUserComplete(reqRow.user_id, user?.email || reqRow.email);
+        invalidateCachedSession(reqRow.user_id).catch(() => {});
+
+        try {
+          await supabase.from('upsa_admin_notifications').insert({
+            title: 'Account Deleted (Approved)',
+            message: `User ${reqRow.email} (${reqRow.full_name || 'No Name'}) deletion request was approved. Reason: ${reqRow.reason}`,
+            type: 'alert',
+          });
+        } catch { /* non-fatal */ }
+
+        await ctx.answerCallbackQuery({ text: '✅ Account deleted.' }).catch(() => {});
+        await editOriginalMessage('✅ *APPROVED & DELETED*');
+      } else {
+        const { data: updated, error: updateErr } = await supabase
+          .from('upsa_deletion_requests')
+          .update({ status: 'rejected', reviewed_at: nowIso })
+          .eq('id', requestId)
+          .eq('status', 'pending')
+          .select('id')
+          .single();
+
+        if (updateErr || !updated) {
+          await ctx.answerCallbackQuery({ text: 'Already processed.', show_alert: true }).catch(() => {});
+          return;
+        }
+
+        try {
+          await supabase.from('upsa_notifications').insert({
+            user_id: reqRow.user_id,
+            title: 'Account deletion request declined',
+            description: 'Your account deletion request was declined, so your account remains active. You can submit a new request after 24 hours or contact support if you need help.',
+            type: 'system',
+          });
+        } catch { /* non-fatal */ }
+
+        await ctx.answerCallbackQuery({ text: '❌ Rejected (24h cooldown applied).' }).catch(() => {});
+        await editOriginalMessage('❌ *REJECTED — User remains active (24h cooldown)*');
+      }
+    } catch (err: any) {
+      console.error('[Telegram] callback_query error:', err?.message || err);
+      await ctx.answerCallbackQuery({ text: 'Failed to process request.', show_alert: true }).catch(() => {});
     }
   });
 

@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { protect, AuthRequest } from '../middleware/auth';
 import { invalidateCachedSession } from '../lib/redis';
 import { deleteUserComplete } from '../lib/user-deletion';
-import { notifyTelegram } from '../lib/telegram';
+import { notifyTelegram, notifyTelegramWithButtons, esc } from '../lib/telegram';
 
 const router = Router();
 
@@ -240,74 +240,201 @@ router.post('/me/change-password', async (req: AuthRequest, res: Response) => {
   }
 });
 
+const DELETION_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const MIN_DELETION_REASON_LENGTH = 10;
+
+interface DeletionEligibility {
+  eligible: boolean;
+  state: 'ready' | 'account_too_new' | 'pending' | 'rejected_cooldown';
+  unlockAt: string | null;
+  pendingRequest: { id: string; reason: string; created_at: string } | null;
+}
+
+async function getDeletionEligibility(userId: string): Promise<DeletionEligibility> {
+  const [{ data: userRow }, { data: latestReq }] = await Promise.all([
+    supabase
+      .from('upsa_users')
+      .select('created_at')
+      .eq('id', userId)
+      .single(),
+    supabase
+      .from('upsa_deletion_requests')
+      .select('id, reason, status, reviewed_at, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  const now = Date.now();
+
+  if (latestReq?.status === 'pending') {
+    return {
+      eligible: false,
+      state: 'pending',
+      unlockAt: null,
+      pendingRequest: {
+        id: latestReq.id,
+        reason: latestReq.reason,
+        created_at: latestReq.created_at,
+      },
+    };
+  }
+
+  if (latestReq?.status === 'rejected' && latestReq.reviewed_at) {
+    const rejectedAt = new Date(latestReq.reviewed_at).getTime();
+    const unlockTime = rejectedAt + DELETION_COOLDOWN_MS;
+    if (now < unlockTime) {
+      return {
+        eligible: false,
+        state: 'rejected_cooldown',
+        unlockAt: new Date(unlockTime).toISOString(),
+        pendingRequest: null,
+      };
+    }
+  }
+
+  if (userRow?.created_at) {
+    const createdAt = new Date(userRow.created_at).getTime();
+    const unlockTime = createdAt + DELETION_COOLDOWN_MS;
+    if (now < unlockTime) {
+      return {
+        eligible: false,
+        state: 'account_too_new',
+        unlockAt: new Date(unlockTime).toISOString(),
+        pendingRequest: null,
+      };
+    }
+  }
+
+  return {
+    eligible: true,
+    state: 'ready',
+    unlockAt: null,
+    pendingRequest: null,
+  };
+}
+
+function formatAccountAge(createdAtIso?: string | null): string {
+  if (!createdAtIso) return 'Unknown';
+  const diffMs = Math.max(0, Date.now() - new Date(createdAtIso).getTime());
+  const totalHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return days > 0 ? `${days}d ${hours}h` : `${hours}h`;
+}
+
 // --- GET DELETE ACCOUNT WORD ---
-router.get('/delete-word', (req: AuthRequest, res: Response) => {
-  const words = ['PENCIL', 'ERASER', 'LAPTOP', 'CAMPUS', 'DEGREE', 'STUDENT', 'LIBRARY', 'EXAMS'];
-  const word = words[Math.floor(Math.random() * words.length)] + '-' + Math.floor(1000 + Math.random() * 9000);
-  const token = jwt.sign({ delete_word: word, id: req.user!.id }, process.env.JWT_SECRET!, { expiresIn: '15m' });
-  res.status(200).json({ word, token });
+router.get('/delete-word', async (req: AuthRequest, res: Response) => {
+  try {
+    const words = ['PENCIL', 'ERASER', 'LAPTOP', 'CAMPUS', 'DEGREE', 'STUDENT', 'LIBRARY', 'EXAMS'];
+    const word = words[Math.floor(Math.random() * words.length)] + '-' + Math.floor(1000 + Math.random() * 9000);
+    const token = jwt.sign({ delete_word: word, id: req.user!.id }, process.env.JWT_SECRET!, { expiresIn: '15m' });
+    const status = await getDeletionEligibility(req.user!.id);
+    res.status(200).json({ word, token, status });
+  } catch (err: any) {
+    console.error('[GET /profile/delete-word] Error:', err);
+    res.status(500).json({ error: 'Failed to load deletion status.' });
+  }
 });
 
-// --- DELETE ACCOUNT ---
+// --- SUBMIT ACCOUNT DELETION REQUEST (Reviewed via Telegram) ---
 router.delete('/me', async (req: AuthRequest, res: Response) => {
   const userId = req.user!.id;
-  const { confirmation_word, token } = req.body;
+  const { confirmation_word, token, reason } = req.body;
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+  const normalizedWord = typeof confirmation_word === 'string' ? confirmation_word.trim().toUpperCase() : '';
 
-  if (!confirmation_word || !token) {
+  if (!normalizedWord || !token) {
     res.status(400).json({ error: 'Confirmation word and token are required.' });
+    return;
+  }
+
+  if (trimmedReason.length < MIN_DELETION_REASON_LENGTH) {
+    res.status(400).json({ error: `Please provide a reason (at least ${MIN_DELETION_REASON_LENGTH} characters).` });
     return;
   }
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET!) as any;
-    if (decoded.id !== userId || decoded.delete_word !== confirmation_word) {
+    if (decoded.id !== userId || decoded.delete_word !== normalizedWord) {
       res.status(400).json({ error: 'Invalid or expired confirmation word.' });
       return;
     }
 
-    // 1. Fetch user data before deletion
-    const { data: user } = await supabase
+    const eligibility = await getDeletionEligibility(userId);
+    if (!eligibility.eligible) {
+      if (eligibility.state === 'pending') {
+        res.status(409).json({ error: 'You already have a pending deletion request under review.' });
+        return;
+      }
+      if (eligibility.state === 'rejected_cooldown') {
+        res.status(403).json({ error: 'Your previous deletion request was declined. Please wait 24 hours before submitting another.' });
+        return;
+      }
+      res.status(403).json({ error: 'New accounts must be at least 24 hours old before requesting deletion.' });
+      return;
+    }
+
+    const { data: user, error: userErr } = await supabase
       .from('upsa_users')
-      .select('email, full_name, plan, is_verified')
+      .select('email, full_name, plan, created_at')
       .eq('id', userId)
       .single();
 
-    // 2. Archive verified (active) users to deleted_accounts for records (upsert on email to prevent duplicates)
-    if (user?.is_verified) {
-      try {
-        await supabase.from('upsa_deleted_accounts').upsert({
-          email: user.email,
-          full_name: user.full_name,
-          plan: user.plan || 'free',
-          deleted_at: new Date().toISOString()
-        }, { onConflict: 'email' });
-      } catch (e: any) {
-        console.error('[DELETE /profile/me] Archive error:', e);
-      }
+    if (userErr || !user) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
     }
 
-    // 3. Perform hard delete with comprehensive cleanup
-    await deleteUserComplete(userId, user?.email);
-    invalidateCachedSession(userId).catch(() => {});
+    const { data: inserted, error: insertErr } = await supabase
+      .from('upsa_deletion_requests')
+      .insert({
+        user_id: userId,
+        email: user.email,
+        full_name: user.full_name,
+        plan: user.plan || 'free',
+        reason: trimmedReason,
+        status: 'pending',
+      })
+      .select('id')
+      .single();
 
-    if (user) {
-      await supabase.from('upsa_admin_notifications').insert({
-        title: 'Account Deleted',
-        message: `User ${user.email} (${user.full_name || 'No Name'}) has permanently deleted their account.`,
-        type: 'alert'
-      });
-      notifyTelegram(
-        `🗑️ *Account Deleted (Self)*\n` +
-        `• Name: *${user.full_name || 'No Name'}*\n` +
-        `• Email: \`${user.email}\`\n` +
-        `• Plan: *${user.plan || 'free'}*`
-      );
+    if (insertErr || !inserted) {
+      console.error('[DELETE /profile/me] Insert request error:', insertErr);
+      res.status(500).json({ error: 'Failed to submit deletion request.' });
+      return;
     }
 
-    res.status(200).json({ message: 'Account deleted successfully.' });
+    const accountAge = formatAccountAge(user.created_at);
+    await notifyTelegramWithButtons(
+      [
+        `🗑️ *Account Deletion Request*`,
+        `━━━━━━━━━━━━━━━━━━`,
+        `• Name: *${esc(user.full_name || 'No Name')}*`,
+        `• Email: \`${user.email}\``,
+        `• Plan: *${esc(user.plan || 'free')}*`,
+        `• Account Age: *${accountAge}*`,
+        ``,
+        `📝 *Reason:*`,
+        `${esc(trimmedReason)}`,
+      ].join('\n'),
+      [
+        [
+          { text: '✅ Accept & Delete', callback_data: `del_accept:${inserted.id}` },
+          { text: '❌ Reject (24h)', callback_data: `del_reject:${inserted.id}` },
+        ],
+      ]
+    );
+
+    res.status(202).json({
+      pending: true,
+      requestId: inserted.id,
+      message: 'Your deletion request has been submitted for review.',
+    });
   } catch (err: any) {
-    console.error('[DELETE /profile/me] Deletion error:', err);
-    res.status(500).json({ error: 'Failed to delete account.' });
+    console.error('[DELETE /profile/me] Request error:', err);
+    res.status(500).json({ error: 'Failed to submit deletion request.' });
   }
 });
 
